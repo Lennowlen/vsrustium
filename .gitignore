@@ -7,3 +7,10 @@
 /node_modules
 /port/results/raw
 /result
+
+# APK produced by the Android build
+/artifacts/
+/android/.gradle/
+/android/app/build/
+/android/local.properties
+

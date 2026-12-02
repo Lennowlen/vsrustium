@@ -10,6 +10,8 @@ mod window;
 use std::cell::{Cell, RefCell};
 
 pub use application::register_android_app;
+/// The Activity handle winit hands to ndroid_main.
+pub use winit::platform::android::activity::AndroidApp;
 pub(crate) use dispatcher::AndroidDispatcher;
 pub(crate) use display::AndroidDisplay;
 pub(crate) use window::AndroidWindow;

@@ -35,7 +35,7 @@ Two choices define it:
 | `impl PlatformWindow` (`window.rs`) | **not written** â€” `open_window` returns an error saying so |
 | Input and IME wiring | not written (depends on `window.rs`) |
 | Gradle project | shell in `android/` |
-| APK | not built |
+| APK | **built** — `id.rann.vsrustium`, arm64-v8a, minSdk 26, 15.3 MB |
 
 `open_window` is the honest boundary: everything above compiles and runs, and the first
 window is the next piece of work.
@@ -61,13 +61,26 @@ has no Mesa support in a Linux userspace. The renderer would have nothing to dra
 ## Building
 
 ```sh
-# Rust half
+# Rust half (cdylib, Android loads it through JNI)
 cd native
-cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release -p gpui_android
+cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release -p android_probe
 
 # APK
 cd ../android
-./gradlew assembleDebug
+./gradlew assembleDebug        # runs the cargo step first
+./gradlew assembleDebug -PskipRust   # repackage an existing .so
 ```
 
-The Gradle `preBuild` task already runs the cargo step.
+Toolchain notes that cost time the first round:
+
+- The workspace pins Rust 1.100.0 in `native/rust-toolchain.toml`. On a machine without
+  the MSVC linker, install `1.100.0-x86_64-pc-windows-gnu` and set `RUSTUP_TOOLCHAIN`.
+  (`link.exe` from Git's usr/bin shadows MSVC's and breaks any MSVC host build.)
+- Gradle does not inherit the shell PATH, and Windows resolves the program through the
+  *parent* process PATH, so the task names `cargo.exe` by absolute path.
+- A release build of the whole stack takes ~10 minutes and about 15 GB of `target/`.
+  Strip `libandroid_probe.so` with the NDK's `llvm-strip` before packaging: 221 MB
+  becomes 15.3 MB. AGP caches the merged native libs, so clear
+  `app/build/intermediates/merged_native_libs` to repackage a stripped library.
+- The hardware keyboard and mouse attach over Bluetooth/USB and arrive as ordinary
+  winit key and pointer events; nothing Android-specific is needed for them.

@@ -10,7 +10,7 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
-        android:label="VSRustium"
+        android:label="VSRustium Probe"
         android:hardwareAccelerated="true"
         android:hasCode="false"
         android:allowBackup="true">
@@ -24,7 +24,7 @@
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:windowSoftInputMode="adjustResize">
 
-            <meta-data android:name="android.app.lib_name" android:value="gpui_android" />
+            <meta-data android:name="android.app.lib_name" android:value="android_probe" />
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

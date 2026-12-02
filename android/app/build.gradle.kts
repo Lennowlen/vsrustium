@@ -1,7 +1,7 @@
 // The APK packages the Rust library cargo-ndk produces. Gradle owns the manifest,
 // the packaging and the signing; the code itself is built by cargo.
 plugins {
-    id("com.android.application") version "8.7.3"
+    id("com.android.application") version "8.5.2"
 }
 
 android {
@@ -54,13 +54,23 @@ android {
 // `cargo-ndk` builds the Rust half. Kept as a task so `./gradlew assembleDebug`
 // does the whole job in one command.
 val cargoNdkBuild by tasks.registering(Exec::class) {
-    workingDir = file("../native")
+    // `file()` resolves against this module (android/app), not the project root.
+    workingDir = rootProject.file("../native")
+    // Windows resolves the executable through this process's PATH, not the child's,
+    // so cargo is named by its absolute path. CARGO_HOME overrides the default.
+    val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+    val cargo = File(cargoHome, "bin/cargo.exe").takeIf { it.isFile }?.absolutePath ?: "cargo"
     commandLine(
-        "cargo", "ndk",
+        cargo, "ndk",
         "-t", "arm64-v8a",
-        "-o", "android/app/src/main/jniLibs",
-        "build", "--release", "-p", "gpui_android",
+        "-o", file("src/main/jniLibs").absolutePath,
+        "build", "--release", "-p", "android_probe",
     )
+}
+
+// Building the Rust half takes minutes; `-PskipRust` packages an existing .so.
+cargoNdkBuild.configure {
+    onlyIf { !project.hasProperty("skipRust") }
 }
 
 tasks.named("preBuild") {
