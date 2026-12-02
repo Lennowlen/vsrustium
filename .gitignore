@@ -14,3 +14,7 @@
 /android/app/build/
 /android/local.properties
 
+
+# Built by cargo-ndk, never committed
+/android/app/src/main/jniLibs/
+
