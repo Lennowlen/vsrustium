@@ -1,0 +1,47 @@
+name: Android
+
+# Type-checks the Android backend on every change. It cross-compiles the whole
+# dependency tree (GPUI, wgpu, cosmic-text) for aarch64-linux-android, which is the
+# check that catches a broken platform abstraction early.
+on:
+  push:
+    branches: [android]
+    paths:
+      - "native/crates/gpui_android/**"
+      - "native/Cargo.toml"
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "native/crates/gpui_android/**"
+      - "android/**"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: android-check-${{ hashFiles('native/Cargo.toml', 'native/crates/gpui_android/Cargo.toml') }}
+          restore-keys: android-check-
+
+      # The workspace pins a toolchain in native/rust-toolchain.toml; the Android
+      # build runs on stable with the android target, which is what CI installs.
+      - name: Check the Android backend
+        working-directory: native
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: cargo check -p gpui_android --target aarch64-linux-android

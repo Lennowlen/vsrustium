@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The editor reads and writes workspace files, which on Android 11+ means
+         either this permission or the Storage Access Framework. Reading outside
+         the app's own directory is the whole point, so the broad permission is
+         declared and requested at runtime. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <application
+        android:label="VSRustium"
+        android:hardwareAccelerated="true"
+        android:hasCode="false"
+        android:allowBackup="true">
+
+        <!-- winit's android-native-activity feature drives a NativeActivity, so the
+             entry point is the .so named by android.app.lib_name. -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|uiMode|density|smallestScreenSize|navigation|touchscreen"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:windowSoftInputMode="adjustResize">
+
+            <meta-data android:name="android.app.lib_name" android:value="gpui_android" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

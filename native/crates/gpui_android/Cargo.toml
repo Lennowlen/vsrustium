@@ -1,0 +1,34 @@
+[package]
+name = "gpui_android"
+version = "0.1.0"
+edition.workspace = true
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/gpui_android.rs"
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[features]
+default = []
+
+# Android runs the shared wgpu renderer from gpui_wgpu. Everything else in this
+# crate is platform glue: windowing, lifecycle, input and the dispatcher.
+[target.'cfg(target_os = "android")'.dependencies]
+anyhow.workspace = true
+futures = "0.3"
+gpui.workspace = true
+gpui_wgpu.workspace = true
+log = "0.4"
+parking_lot = "0.12"
+raw-window-handle = "0.6"
+uuid = { version = "1", features = ["v5"] }
+# winit supplies the Activity glue, the surface lifecycle and the input/IME
+# events; raw-window-handle 0.6 is what gpui_wgpu's renderer consumes.
+winit = { version = "0.30", default-features = false, features = [
+    "android-native-activity",
+    "rwh_06",
+] }
