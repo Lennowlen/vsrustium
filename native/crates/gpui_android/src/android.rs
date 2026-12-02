@@ -4,12 +4,14 @@ mod application;
 mod dispatcher;
 mod display;
 mod platform;
+mod window;
 
 use std::cell::{Cell, RefCell};
 
 pub use application::register_android_app;
 pub(crate) use dispatcher::AndroidDispatcher;
 pub(crate) use display::AndroidDisplay;
+pub(crate) use window::AndroidWindow;
 pub use platform::AndroidPlatform;
 
 /// Events this backend posts to its own event loop.

@@ -6,8 +6,8 @@
 //! desktop-only services have no Android equivalent yet.
 
 use super::{
-    AndroidDispatcher, AndroidDisplay, CallbackSlot, UserEvent,
-    application::{build_event_loop, install_event_loop, take_android_app},
+    AndroidDispatcher, AndroidDisplay, AndroidWindow, CallbackSlot, UserEvent,
+    application::{build_event_loop, create_window, install_event_loop, take_android_app},
     display::set_surface_metrics,
 };
 use anyhow::{Result, anyhow};
@@ -20,7 +20,7 @@ use gpui::{
     WindowButtonLayout, WindowParams, OperatingSystem, PlatformTarget,
     ActivityGuard, Task,
 };
-use gpui_wgpu::CosmicTextSystem;
+use gpui_wgpu::{CosmicTextSystem, GpuContext};
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -45,6 +45,11 @@ pub struct AndroidPlatform {
     text_system: Arc<dyn PlatformTextSystem>,
     displays: Vec<Rc<dyn PlatformDisplay>>,
     active_window: RefCell<Option<AnyWindowHandle>>,
+    // Windows GPUI owns, in creation order. Kept so events winit delivers can be
+    // routed back to the window that registered for them.
+    windows: RefCell<Vec<AndroidWindow>>,
+    // One GPU context shared by every window, as the Linux backend does.
+    gpu_context: GpuContext,
     clipboard: RefCell<Option<String>>,
     quit: CallbackSlot<Box<dyn FnMut() -> bool>>,
     reopen: CallbackSlot<Box<dyn FnMut()>>,
@@ -89,6 +94,8 @@ impl AndroidPlatform {
             text_system: Arc::new(load_android_text_system()),
             displays: vec![Rc::new(AndroidDisplay)],
             active_window: RefCell::new(None),
+            windows: RefCell::new(Vec::new()),
+            gpu_context: std::rc::Rc::new(std::cell::RefCell::new(None)),
             clipboard: RefCell::new(None),
             quit: CallbackSlot::default(),
             reopen: CallbackSlot::default(),
@@ -109,10 +116,38 @@ impl AndroidPlatform {
         self.dispatcher.drain_main_queue();
     }
 
-    /// Forwards a winit window event into GPUI.
-    pub(crate) fn dispatch_window_event(&self, _window_id: WindowId, _event: WindowEvent) {
-        // Window routing arrives with `android/window.rs`. Until a window is
-        // registered there is nothing that could receive the event.
+    /// Forwards a winit window event into the window that registered for it.
+    pub(crate) fn dispatch_window_event(&self, window_id: WindowId, event: WindowEvent) {
+        let Some(window) = self
+            .windows
+            .borrow()
+            .iter()
+            .find(|window| window.winit_id() == window_id)
+            .cloned()
+        else {
+            log::trace!("event for an unknown window {window_id:?}");
+            return;
+        };
+        match event {
+            WindowEvent::Resized(size) => window.handle_resize(size),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                window.handle_resize(window.winit_window().inner_size());
+            }
+            // GPUI draws when it is asked for a frame, so a redraw request is a frame
+            // request rather than a direct draw.
+            WindowEvent::RedrawRequested => window.request_frame(Default::default()),
+            WindowEvent::Focused(focused) => window.set_active(focused),
+            WindowEvent::CloseRequested => {
+                if window.handle_close() {
+                    self.windows
+                        .borrow_mut()
+                        .retain(|candidate| candidate.winit_id() != window_id);
+                }
+            }
+            // Pointer, keyboard and IME events are mapped onto `PlatformInput` in the
+            // next piece of the port; they are not silently accepted here.
+            _ => {}
+        }
     }
 
     /// Tells the application that the OS moved it between lifecycle phases.
@@ -227,12 +262,42 @@ impl Platform for AndroidPlatform {
 
     fn open_window(
         &self,
-        _handle: AnyWindowHandle,
-        _options: WindowParams,
+        handle: AnyWindowHandle,
+        options: WindowParams,
     ) -> Result<Box<dyn gpui::PlatformWindow>> {
-        Err(anyhow!(
-            "the Android window backend is not implemented yet: `android/window.rs` is the next step of the port"
-        ))
+        let scale_factor = AndroidDisplay.scale_factor();
+        let physical = winit::dpi::PhysicalSize::new(
+            (f32::from(options.bounds.size.width) * scale_factor).round().max(1.0) as u32,
+            (f32::from(options.bounds.size.height) * scale_factor).round().max(1.0) as u32,
+        );
+        let title = options
+            .titlebar
+            .as_ref()
+            .and_then(|titlebar| titlebar.title.clone())
+            .map(|title| title.to_string())
+            .unwrap_or_default();
+        let attributes = winit::window::Window::default_attributes()
+            .with_title(title)
+            .with_inner_size(physical)
+            .with_visible(options.show)
+            .with_resizable(options.is_resizable);
+
+        let window = create_window(attributes)
+            .ok_or_else(|| anyhow!("Android could not create a window outside an event-loop callback"))?;
+        let window = AndroidWindow::new(
+            handle,
+            window,
+            self.gpu_context.clone(),
+            options.bounds,
+            scale_factor,
+            *self.window_appearance.borrow(),
+        )?;
+
+        self.windows.borrow_mut().push(window.clone());
+        *self.active_window.borrow_mut() = Some(handle);
+        // The first frame arrives through the same path as every later one.
+        window.request_frame(Default::default());
+        Ok(Box::new(window))
     }
 
     fn window_appearance(&self) -> WindowAppearance {
