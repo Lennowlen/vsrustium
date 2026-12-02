@@ -320,6 +320,43 @@ impl AndroidWindow {
     pub(crate) fn handle_close(&self) -> bool {
         self.0.handle_close()
     }
+
+    /// Records the modifier state the next input event carries.
+    pub(crate) fn set_modifiers(&self, modifiers: Modifiers) {
+        self.0.state.borrow_mut().modifiers = modifiers;
+    }
+
+    pub(crate) fn current_modifiers(&self) -> Modifiers {
+        self.0.state.borrow().modifiers
+    }
+
+    pub(crate) fn current_scale_factor(&self) -> f32 {
+        self.0.state.borrow().scale_factor
+    }
+
+    pub(crate) fn current_mouse_position(&self) -> Point<gpui::Pixels> {
+        self.0.state.borrow().mouse_position
+    }
+
+    pub(crate) fn set_mouse_position(&self, position: Point<gpui::Pixels>) {
+        self.0.state.borrow_mut().mouse_position = position;
+    }
+
+    /// Inserts committed input-method text at the caret.
+    pub(crate) fn insert_ime_text(&self, text: &str) {
+        let mut state = self.0.state.borrow_mut();
+        if let Some(handler) = state.input_handler.as_mut() {
+            handler.replace_text_in_range(None, text);
+        }
+    }
+
+    /// Replaces the composing range with marked text.
+    pub(crate) fn mark_ime_text(&self, text: &str) {
+        let mut state = self.0.state.borrow_mut();
+        if let Some(handler) = state.input_handler.as_mut() {
+            handler.replace_and_mark_text_in_range(None, text, None);
+        }
+    }
 }
 
 impl HasWindowHandle for AndroidWindow {
@@ -391,11 +428,21 @@ impl PlatformWindow for AndroidWindow {
     }
 
     fn set_input_handler(&mut self, input_handler: PlatformInputHandler) {
+        let had_handler = self.0.state.borrow().input_handler.is_some();
         self.0.state.borrow_mut().input_handler = Some(input_handler);
+        // A focused text field is what makes the soft keyboard appear, and GPUI only
+        // tells the platform when to show it, not that it exists.
+        if !had_handler {
+            self.0.window.set_ime_allowed(true);
+        }
     }
 
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
-        self.0.state.borrow_mut().input_handler.take()
+        let handler = self.0.state.borrow_mut().input_handler.take();
+        if handler.is_some() {
+            self.0.window.set_ime_allowed(false);
+        }
+        handler
     }
 
     fn prompt(

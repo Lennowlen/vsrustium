@@ -2,6 +2,7 @@
 
 mod application;
 mod dispatcher;
+mod events;
 mod display;
 mod platform;
 mod window;

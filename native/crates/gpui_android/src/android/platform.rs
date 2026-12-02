@@ -6,7 +6,7 @@
 //! desktop-only services have no Android equivalent yet.
 
 use super::{
-    AndroidDispatcher, AndroidDisplay, AndroidWindow, CallbackSlot, UserEvent,
+    AndroidDispatcher, AndroidDisplay, AndroidWindow, CallbackSlot, UserEvent, events,
     application::{build_event_loop, create_window, install_event_loop, take_android_app},
     display::set_surface_metrics,
 };
@@ -28,7 +28,7 @@ use std::{
     sync::Arc,
 };
 use winit::{
-    event::WindowEvent,
+    event::{ElementState, WindowEvent},
     platform::android::EventLoopBuilderExtAndroid,
     event_loop::EventLoopProxy,
     window::WindowId,
@@ -144,8 +144,67 @@ impl AndroidPlatform {
                         .retain(|candidate| candidate.winit_id() != window_id);
                 }
             }
-            // Pointer, keyboard and IME events are mapped onto `PlatformInput` in the
-            // next piece of the port; they are not silently accepted here.
+            WindowEvent::ModifiersChanged(inner) => {
+                let modifiers = events::modifiers(inner.state());
+                window.set_modifiers(modifiers);
+                window.handle_input(events::modifiers_changed(inner.state()));
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let modifiers = window.current_modifiers();
+                if let Some(input) = events::key_input(&event, modifiers) {
+                    window.handle_input(input);
+                }
+            }
+            WindowEvent::Touch(touch) => {
+                let input = events::touch(&touch, window.current_scale_factor());
+                window.handle_input(input);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let scale = window.current_scale_factor();
+                let modifiers = window.current_modifiers();
+                let point = gpui::Point::new(
+                    gpui::px(position.x as f32 / scale),
+                    gpui::px(position.y as f32 / scale),
+                );
+                window.set_mouse_position(point);
+                window.handle_input(events::mouse_move(point, modifiers));
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let Some(button) = events::mouse_button(button) else {
+                    return;
+                };
+                let modifiers = window.current_modifiers();
+                let position = window.current_mouse_position();
+                let input = match state {
+                    ElementState::Pressed => events::mouse_down(button, position, modifiers),
+                    ElementState::Released => events::mouse_up(button, position, modifiers),
+                };
+                window.handle_input(input);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let modifiers = window.current_modifiers();
+                let position = window.current_mouse_position();
+                window.handle_input(events::scroll(delta, position, modifiers));
+            }
+            WindowEvent::CursorLeft { .. } => {
+                window.handle_input(gpui::PlatformInput::MouseExited(gpui::MouseExitEvent {
+                    position: window.current_mouse_position(),
+                    pressed_button: None,
+                    modifiers: window.current_modifiers(),
+                }));
+            }
+            WindowEvent::Ime(ime) => match events::ime(&ime, window.current_modifiers()) {
+                Some(events::ImeAction::Key(keystroke)) => {
+                    window.handle_input(gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                        keystroke,
+                        is_held: false,
+                        prefer_character_input: true,
+                    }));
+                }
+                Some(events::ImeAction::Insert(text)) => window.insert_ime_text(&text),
+                Some(events::ImeAction::Mark(text)) => window.mark_ime_text(&text),
+                None => {}
+            },
             _ => {}
         }
     }
